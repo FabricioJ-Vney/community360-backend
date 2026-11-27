@@ -1,0 +1,855 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>COMMUNITY 360 — Arquitectura Híbrida y Dashboard en Tiempo Real</title>
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+
+  <!-- Leaflet.js + Leaflet.heat -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
+
+  <!-- Socket.IO Client -->
+  <script src="/socket.io/socket.io.js"></script>
+
+  <style>
+    body {
+      background-color: #070d19;
+      color: #f1f5f9;
+      font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .leaflet-container {
+      background: #0f172a;
+      border-radius: 0.75rem;
+    }
+    @keyframes pulseHighlight {
+      0% { background-color: rgba(16, 185, 129, 0.25); }
+      100% { background-color: transparent; }
+    }
+    .row-flash {
+      animation: pulseHighlight 1.8s ease-out;
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased selection:bg-indigo-500/30">
+
+  <!-- ===================================================================== -->
+  <!-- PANTALLA DE INICIO DE SESIÓN (FASE 3: ACCESO EXCLUSIVO AUTORIZADO)    -->
+  <!-- ===================================================================== -->
+  <div id="login-view" class="min-h-screen flex items-center justify-center px-4 py-12 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-indigo-950/50 via-slate-950 to-slate-950">
+    <div class="w-full max-w-md bg-gray-900/90 backdrop-blur-xl border border-gray-800 rounded-2xl p-8 shadow-2xl">
+      <div class="flex items-center gap-3 mb-6">
+        <div class="h-12 w-12 rounded-xl bg-gradient-to-br from-indigo-500 to-cyan-400 flex items-center justify-center font-extrabold text-white text-lg shadow-lg shadow-indigo-500/25">
+          C360
+        </div>
+        <div>
+          <h1 class="text-xl font-bold text-white tracking-tight">COMMUNITY 360</h1>
+          <p class="text-xs text-gray-400">Acceso Analítico · Turso SQL + Cloud Firestore</p>
+        </div>
+      </div>
+
+      <p class="text-sm text-gray-300 mb-6 leading-relaxed">
+        Inicia sesión con tu cuenta autorizada para consultar los indicadores históricos y el monitoreo reactivo en tiempo real.
+      </p>
+
+      <div id="login-error" class="hidden mb-4 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300"></div>
+
+      <form id="login-form" class="space-y-4">
+        <div>
+          <label for="login-identificador" class="block text-xs font-medium text-gray-300 mb-1.5">
+            Usuario o Correo Institucional
+          </label>
+          <input
+            id="login-identificador"
+            type="text"
+            required
+            autocomplete="username"
+            placeholder="Ej. lizandro.reyes"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-gray-950 border border-gray-800 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition"
+          />
+        </div>
+
+        <div>
+          <label for="login-password" class="block text-xs font-medium text-gray-300 mb-1.5">
+            Contraseña
+          </label>
+          <input
+            id="login-password"
+            type="password"
+            required
+            autocomplete="current-password"
+            placeholder="••••••••••••"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-gray-950 border border-gray-800 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition"
+          />
+        </div>
+
+        <button
+          id="login-btn"
+          type="submit"
+          class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-sm font-semibold text-white shadow-lg shadow-indigo-600/20 transition"
+        >
+          Iniciar sesión
+        </button>
+      </form>
+
+      <div class="mt-6 pt-5 border-t border-gray-800/80 flex items-center justify-between text-[11px] text-gray-500">
+        <span>Autenticación JWT + bcrypt</span>
+        <span>Privacidad Geográfica Activa</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- VISTA PROTEGIDA DEL DASHBOARD ANALÍTICO (SOLO LECTURA + WEBSOCKETS)   -->
+  <!-- ===================================================================== -->
+  <div id="dashboard-view" class="hidden min-h-screen flex flex-col">
+    <!-- Barra Superior -->
+    <header class="border-b border-gray-800 bg-gray-900/85 backdrop-blur sticky top-0 z-30">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+          <div class="h-10 w-10 rounded-xl bg-gradient-to-br from-indigo-500 to-cyan-400 flex items-center justify-center font-bold text-white shadow-lg shadow-indigo-500/20">
+            C360
+          </div>
+          <div>
+            <h1 class="text-lg font-bold tracking-tight text-white">COMMUNITY 360</h1>
+            <p class="text-xs text-gray-400">Arquitectura Híbrida (Turso libSQL + Google Cloud Firestore)</p>
+          </div>
+        </div>
+
+        <!-- Leyenda de Consumo + Estado WS + Usuario y Logout -->
+        <div class="flex flex-wrap items-center gap-2.5">
+          <span id="ws-badge" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-amber-500/10 text-amber-300 border border-amber-500/30">
+            <span id="ws-dot" class="h-2 w-2 rounded-full bg-amber-400 animate-pulse"></span>
+            <span id="ws-text">Conectando WS...</span>
+          </span>
+
+          <div class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-gray-800/80 border border-gray-700/80 text-xs">
+            <span id="user-name" class="font-semibold text-gray-100">Usuario</span>
+            <span id="user-role" class="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 uppercase text-[10px] font-bold">rol</span>
+          </div>
+
+          <button
+            onclick="recargarDatos()"
+            class="px-3 py-1.5 rounded-xl text-xs font-medium bg-gray-800 hover:bg-gray-700 text-gray-200 border border-gray-700 transition"
+            title="Volver a consultar endpoints REST"
+          >
+            Sincronizar REST
+          </button>
+
+          <button
+            onclick="cerrarSesion()"
+            class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 transition"
+          >
+            Cerrar sesión
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Contenido Principal -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+      <!-- Cintillo Explicativo de Arquitectura de Consumo -->
+      <div class="bg-gray-900/70 border border-gray-800 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div class="flex flex-wrap items-center gap-3">
+          <span class="font-semibold text-gray-300">Arquitectura de Consumo:</span>
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/30 font-medium">
+            Consulta Histórica · REST
+          </span>
+          <span class="text-gray-400">Padrón estructural y geolocalización autorizada</span>
+          <span class="text-gray-600">|</span>
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-medium">
+            Reactivo en Tiempo Real · WebSockets
+          </span>
+          <span class="text-gray-400">KPIs dinámicos, gráficas de actividad y auditoría vía Postman</span>
+        </div>
+        <span id="last-sync" class="text-gray-500">Última actualización: --</span>
+      </div>
+
+      <!-- FILA 1: TARJETAS KPI -->
+      <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <!-- KPI 1: Histórico REST -->
+        <div class="bg-gray-900 border border-gray-800 rounded-2xl p-5 shadow-sm flex flex-col justify-between">
+          <div class="flex items-start justify-between gap-2">
+            <span class="text-xs font-semibold uppercase tracking-wider text-gray-400">Padrón de Usuarios</span>
+            <span class="shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/30">
+              Histórico · REST
+            </span>
+          </div>
+          <div class="mt-3">
+            <p id="kpi-usuarios" class="text-3xl font-bold text-white">--</p>
+            <p id="kpi-estatus-sub" class="mt-1.5 text-xs text-gray-400">Cargando padrón Turso SQL...</p>
+          </div>
+        </div>
+
+        <!-- KPI 2: Reactivo WebSocket -->
+        <div id="card-interacciones" class="bg-gray-900 border border-gray-800 rounded-2xl p-5 shadow-sm flex flex-col justify-between transition">
+          <div class="flex items-start justify-between gap-2">
+            <span class="text-xs font-semibold uppercase tracking-wider text-gray-400">Interacciones Válidas (SQL)</span>
+            <span class="shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+              En Vivo · WS
+            </span>
+          </div>
+          <div class="mt-3">
+            <p id="kpi-interacciones" class="text-3xl font-bold text-emerald-400">--</p>
+            <p class="mt-1.5 text-xs text-gray-400">Turso 3FN · Se actualiza en POST y DELETE</p>
+          </div>
+        </div>
+
+        <!-- KPI 3: Reactivo WebSocket -->
+        <div id="card-cuarentena" class="bg-gray-900 border border-gray-800 rounded-2xl p-5 shadow-sm flex flex-col justify-between transition">
+          <div class="flex items-start justify-between gap-2">
+            <span class="text-xs font-semibold uppercase tracking-wider text-gray-400">Cuarentena Huérfanas</span>
+            <span class="shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+              En Vivo · WS
+            </span>
+          </div>
+          <div class="mt-3">
+            <p id="kpi-cuarentena" class="text-3xl font-bold text-rose-400">--</p>
+            <p class="mt-1.5 text-xs text-gray-400">Firestore NoSQL · Rechazos por FK inexistente</p>
+          </div>
+        </div>
+
+        <!-- KPI 4: Sentimiento Dinámico de Interacciones (Reactivo WebSocket) -->
+        <div id="card-sentimiento" class="bg-gray-900 border border-gray-800 rounded-2xl p-5 shadow-sm flex flex-col justify-between transition">
+          <div class="flex items-start justify-between gap-2">
+            <span class="text-xs font-semibold uppercase tracking-wider text-gray-400">Sentimiento Interacciones</span>
+            <span class="shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+              En Vivo · WS
+            </span>
+          </div>
+          <div class="mt-3">
+            <p id="kpi-sentimiento" class="text-3xl font-bold text-cyan-400">--</p>
+            <p id="kpi-sentimiento-sub" class="mt-1.5 text-xs text-gray-400">Promedio dinámico AVG(sentimiento) [-1, +1]</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- FILA 2: GRÁFICAS ANALÍTICAS -->
+      <section class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- Barras por Canal (Reactivo WS) -->
+        <div class="bg-gray-900 border border-gray-800 rounded-2xl p-5">
+          <div class="flex items-center justify-between gap-2 mb-4">
+            <div>
+              <h2 class="text-sm font-semibold text-gray-100">Actividad por Canal Digital</h2>
+              <p class="text-[11px] text-gray-400">Volumen de interacciones por plataforma</p>
+            </div>
+            <span class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+              En Vivo · WS
+            </span>
+          </div>
+          <div class="h-60">
+            <canvas id="chart-canales"></canvas>
+          </div>
+        </div>
+
+        <!-- Dona por Tema (Reactivo WS) -->
+        <div class="bg-gray-900 border border-gray-800 rounded-2xl p-5">
+          <div class="flex items-center justify-between gap-2 mb-4">
+            <div>
+              <h2 class="text-sm font-semibold text-gray-100">Distribución por Tema</h2>
+              <p class="text-[11px] text-gray-400">Focos de interés y moderación</p>
+            </div>
+            <span class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+              En Vivo · WS
+            </span>
+          </div>
+          <div class="h-60">
+            <canvas id="chart-temas"></canvas>
+          </div>
+        </div>
+
+        <!-- Dona por Estatus de Usuarios (Histórico REST) -->
+        <div class="bg-gray-900 border border-gray-800 rounded-2xl p-5">
+          <div class="flex items-center justify-between gap-2 mb-4">
+            <div>
+              <h2 class="text-sm font-semibold text-gray-100">Retención del Padrón</h2>
+              <p class="text-[11px] text-gray-400">Detección de usuarios en riesgo de abandono</p>
+            </div>
+            <span class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/30">
+              Histórico · REST
+            </span>
+          </div>
+          <div class="h-60">
+            <canvas id="chart-estatus"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <!-- FILA 3: MAPA DE CALOR (REST) + FEED DE EVENTOS EN VIVO (WEBSOCKETS) -->
+      <section class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- Mapa de Calor con Privacidad Estricta -->
+        <div class="lg:col-span-2 bg-gray-900 border border-gray-800 rounded-2xl p-5 flex flex-col">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+              <h2 class="text-sm font-semibold text-gray-100">Mapa de Calor Geográfico (Privacidad Estricta)</h2>
+              <p class="text-xs text-gray-400">
+                Excluye los 171 perfiles sin consentimiento · Muestra únicamente <code class="text-cyan-400">consentimiento_datos = 1</code> (<span id="map-count">0</span> ubicaciones con GPS)
+              </p>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                Histórico · REST
+              </span>
+              <span class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
+                Anonimización Activa
+              </span>
+            </div>
+          </div>
+          <div id="mapa" class="w-full h-96 z-10"></div>
+        </div>
+
+        <!-- Feed Reactivo WebSocket -->
+        <div class="bg-gray-900 border border-gray-800 rounded-2xl p-5 flex flex-col">
+          <div class="flex items-center justify-between gap-2 mb-4">
+            <div>
+              <h2 class="text-sm font-semibold text-gray-100">Trazabilidad en Tiempo Real</h2>
+              <p class="text-xs text-gray-400">Colección <code class="text-indigo-300">eventos_tiempo_real</code> & Cuarentena</p>
+            </div>
+            <span class="shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+              En Vivo · WS
+            </span>
+          </div>
+          <div id="live-feed" class="flex-1 overflow-y-auto max-h-96 space-y-3 pr-1">
+            <p class="text-xs text-gray-500 italic">Esperando operaciones POST, PUT o DELETE desde Postman...</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- FILA 4: TABLA COMPACTA DE ÚLTIMAS INTERACCIONES EN TURSO SQL (REACTIVA VÍA WS) -->
+      <section class="bg-gray-900 border border-gray-800 rounded-2xl p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <div>
+            <h2 class="text-sm font-semibold text-gray-100">Últimas Interacciones Válidas en Turso (SQL)</h2>
+            <p class="text-xs text-gray-400">
+              Vista de solo lectura sincronizada automáticamente ante inserciones, ediciones y eliminaciones ejecutadas desde Postman
+            </p>
+          </div>
+          <span class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+            Sincronización en Vivo · WebSocket
+          </span>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="border-b border-gray-800 text-gray-400 uppercase text-[11px]">
+                <th class="py-2.5 px-3">ID</th>
+                <th class="py-2.5 px-3">Usuario</th>
+                <th class="py-2.5 px-3">Canal</th>
+                <th class="py-2.5 px-3">Tema</th>
+                <th class="py-2.5 px-3">Tipo</th>
+                <th class="py-2.5 px-3">Texto / Contenido</th>
+                <th class="py-2.5 px-3">Sentimiento</th>
+                <th class="py-2.5 px-3">Ubicación / Privacidad</th>
+              </tr>
+            </thead>
+            <tbody id="tabla-interacciones" class="divide-y divide-gray-800/70 text-gray-200">
+              <tr>
+                <td colspan="8" class="py-6 text-center text-gray-500">Cargando interacciones recientes...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const TOKEN_KEY = 'c360_jwt_token';
+    const USER_KEY = 'c360_usuario';
+
+    let socket = null;
+    let chartCanales = null;
+    let chartTemas = null;
+    let chartEstatus = null;
+    let map = null;
+    let heatLayer = null;
+    let markersLayer = null;
+
+    // =========================================================================
+    // 1. GESTIÓN DE AUTENTICACIÓN Y PETICIONES PROTEGIDAS
+    // =========================================================================
+    function obtenerToken() {
+      return localStorage.getItem(TOKEN_KEY);
+    }
+
+    async function apiFetch(url, options = {}) {
+      const token = obtenerToken();
+      const headers = {
+        'Content-Type': 'application/json',
+        ...(options.headers || {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {})
+      };
+      const res = await fetch(url, { ...options, headers });
+      if (res.status === 401) {
+        cerrarSesion();
+        throw new Error('Sesión expirada o no autorizada.');
+      }
+      return res;
+    }
+
+    document.getElementById('login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('login-btn');
+      const errBox = document.getElementById('login-error');
+      errBox.classList.add('hidden');
+
+      const identificador = document.getElementById('login-identificador').value.trim();
+      const password = document.getElementById('login-password').value;
+
+      btn.disabled = true;
+      btn.textContent = 'Verificando credenciales...';
+
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ usuario: identificador, password })
+        });
+        const data = await res.json();
+
+        if (!res.ok) {
+          errBox.textContent = data.error || 'Error al iniciar sesión.';
+          errBox.classList.remove('hidden');
+          return;
+        }
+
+        localStorage.setItem(TOKEN_KEY, data.token);
+        localStorage.setItem(USER_KEY, JSON.stringify(data.usuario));
+        document.getElementById('login-password').value = '';
+        await activarDashboard(data.usuario);
+      } catch (err) {
+        errBox.textContent = 'No se pudo conectar con el servidor.';
+        errBox.classList.remove('hidden');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Iniciar sesión';
+      }
+    });
+
+    function cerrarSesion() {
+      if (socket) {
+        socket.disconnect();
+        socket = null;
+      }
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(USER_KEY);
+      document.getElementById('dashboard-view').classList.add('hidden');
+      document.getElementById('login-view').classList.remove('hidden');
+    }
+
+    async function verificarSesionInicial() {
+      const token = obtenerToken();
+      if (!token) {
+        cerrarSesion();
+        return;
+      }
+      try {
+        const res = await apiFetch('/api/auth/perfil');
+        const data = await res.json();
+        localStorage.setItem(USER_KEY, JSON.stringify(data.usuario));
+        await activarDashboard(data.usuario);
+      } catch (_err) {
+        cerrarSesion();
+      }
+    }
+
+    async function activarDashboard(usuario) {
+      document.getElementById('login-view').classList.add('hidden');
+      document.getElementById('dashboard-view').classList.remove('hidden');
+
+      document.getElementById('user-name').textContent =
+        `${usuario.nombre_completo} (${usuario.usuario})`;
+      document.getElementById('user-role').textContent = usuario.rol;
+
+      conectarWebSocket();
+      await recargarDatos();
+      if (map) {
+        setTimeout(() => map.invalidateSize(), 150);
+      }
+    }
+
+    // =========================================================================
+    // 2. RENDERIZADO DE KPIs, GRÁFICAS, MAPA Y TABLA
+    // =========================================================================
+    function flashCard(id) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.classList.add('ring-2', 'ring-emerald-500/60');
+      setTimeout(() => el.classList.remove('ring-2', 'ring-emerald-500/60'), 1000);
+    }
+
+    function updateKPIs(resumen) {
+      const est = resumen.usuarios.por_estatus || {};
+      document.getElementById('kpi-usuarios').textContent =
+        Number(resumen.usuarios.total).toLocaleString('es-MX');
+      document.getElementById('kpi-estatus-sub').textContent =
+        `Activos: ${est.activo || 0} · En riesgo: ${est.en_riesgo || 0} · Inactivos: ${est.inactivo || 0}`;
+
+      document.getElementById('kpi-interacciones').textContent =
+        Number(resumen.interacciones.validas_sql).toLocaleString('es-MX');
+      document.getElementById('kpi-cuarentena').textContent =
+        Number(resumen.interacciones.cuarentena_nosql).toLocaleString('es-MX');
+
+      const sentInter = Number(resumen.interacciones.sentimiento_promedio || 0);
+      const signo = sentInter > 0 ? '+' : '';
+      document.getElementById('kpi-sentimiento').textContent = `${signo}${sentInter.toFixed(3)}`;
+      document.getElementById('kpi-sentimiento-sub').textContent =
+        `Interacciones en vivo (Base padrón: ${Number(resumen.usuarios.sentimiento_promedio).toFixed(3)})`;
+
+      document.getElementById('last-sync').textContent =
+        `Última actualización: ${new Date().toLocaleTimeString('es-MX')}`;
+    }
+
+    function renderCharts(resumen, actualizarEstatus = true) {
+      const canales = resumen.interacciones.por_canal || [];
+      const temas = resumen.interacciones.por_tema || [];
+      const est = resumen.usuarios.por_estatus || {};
+
+      const commonOptions = {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { labels: { color: '#cbd5e1', font: { size: 11 } } }
+        }
+      };
+
+      if (chartCanales) chartCanales.destroy();
+      chartCanales = new Chart(document.getElementById('chart-canales'), {
+        type: 'bar',
+        data: {
+          labels: canales.map(c => c.canal),
+          datasets: [{
+            label: 'Interacciones',
+            data: canales.map(c => c.total),
+            backgroundColor: '#6366f1',
+            borderRadius: 6
+          }]
+        },
+        options: {
+          ...commonOptions,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: { color: '#94a3b8' }, grid: { display: false } },
+            y: { ticks: { color: '#94a3b8' }, grid: { color: '#1e293b' } }
+          }
+        }
+      });
+
+      if (chartTemas) chartTemas.destroy();
+      chartTemas = new Chart(document.getElementById('chart-temas'), {
+        type: 'doughnut',
+        data: {
+          labels: temas.map(t => t.tema),
+          datasets: [{
+            data: temas.map(t => t.total),
+            backgroundColor: [
+              '#06b6d4', '#8b5cf6', '#10b981', '#f59e0b',
+              '#ec4899', '#3b82f6', '#f43f5e', '#14b8a6'
+            ]
+          }]
+        },
+        options: commonOptions
+      });
+
+      if (actualizarEstatus || !chartEstatus) {
+        if (chartEstatus) chartEstatus.destroy();
+        chartEstatus = new Chart(document.getElementById('chart-estatus'), {
+          type: 'doughnut',
+          data: {
+            labels: ['Activo', 'En riesgo', 'Inactivo'],
+            datasets: [{
+              data: [est.activo || 0, est.en_riesgo || 0, est.inactivo || 0],
+              backgroundColor: ['#10b981', '#f59e0b', '#64748b']
+            }]
+          },
+          options: commonOptions
+        });
+      }
+    }
+
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function renderTablaInteracciones(lista, highlightId = null) {
+      const tbody = document.getElementById('tabla-interacciones');
+      if (!lista || lista.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="8" class="py-6 text-center text-gray-500">No hay interacciones registradas.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = lista.map((item) => {
+        const sent = Number(item.sentimiento);
+        const sentColor = sent >= 0.2 ? 'text-emerald-400' : sent <= -0.2 ? 'text-rose-400' : 'text-cyan-300';
+        const ubicacionTexto = item.privacidad_sanitizada
+          ? '<span class="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[10px] font-semibold">Purgada (Sin consent.)</span>'
+          : (item.ciudad ? `${escapeHtml(item.ciudad)}, ${escapeHtml(item.pais)}` : '<span class="text-gray-500">Sin ubicación</span>');
+        const textoMostrar = item.texto
+          ? escapeHtml(item.texto)
+          : '<span class="italic text-gray-500">[NULL · Reacción sin texto]</span>';
+        const rowClass = highlightId && item.id_interaccion === highlightId ? 'row-flash' : '';
+
+        return `
+          <tr class="hover:bg-gray-800/40 transition ${rowClass}">
+            <td class="py-2.5 px-3 font-mono font-semibold text-indigo-300">${escapeHtml(item.id_interaccion)}</td>
+            <td class="py-2.5 px-3 font-mono text-gray-300">${escapeHtml(item.id_usuario)}</td>
+            <td class="py-2.5 px-3">${escapeHtml(item.canal)}</td>
+            <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded bg-gray-800 text-gray-300">${escapeHtml(item.tema)}</span></td>
+            <td class="py-2.5 px-3 text-gray-400">${escapeHtml(item.tipo)}</td>
+            <td class="py-2.5 px-3 max-w-xs truncate" title="${escapeHtml(item.texto || '')}">${textoMostrar}</td>
+            <td class="py-2.5 px-3 font-mono font-semibold ${sentColor}">${sent > 0 ? '+' : ''}${sent.toFixed(3)}</td>
+            <td class="py-2.5 px-3">${ubicacionTexto}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function initMap() {
+      if (map) return;
+      map = L.map('mapa').setView([21.5, -98.5], 4);
+
+      const darkBase = L.layerGroup([
+        L.tileLayer(
+          'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+          { attribution: 'Tiles &copy; Esri', maxZoom: 16 }
+        ),
+        L.tileLayer(
+          'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+          { maxZoom: 16 }
+        )
+      ]);
+
+      const osmStandard = L.tileLayer(
+        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+        { attribution: '&copy; OpenStreetMap contributors', maxZoom: 19 }
+      );
+
+      darkBase.addTo(map);
+      markersLayer = L.layerGroup().addTo(map);
+      L.control.layers(
+        { 'Mapa Oscuro': darkBase, 'OpenStreetMap': osmStandard },
+        { 'Puntos Autorizados': markersLayer }
+      ).addTo(map);
+    }
+
+    async function cargarMapaCalor() {
+      initMap();
+      const res = await apiFetch('/api/dashboard/mapa-calor');
+      const data = await res.json();
+      document.getElementById('map-count').textContent = data.total;
+
+      markersLayer.clearLayers();
+      if (heatLayer) map.removeLayer(heatLayer);
+
+      const heatPoints = [];
+      for (const p of data.puntos) {
+        heatPoints.push([p.latitud, p.longitud, 0.7]);
+        const color = p.sentimiento_promedio >= 0.2 ? '#10b981' : p.sentimiento_promedio <= -0.2 ? '#f43f5e' : '#38bdf8';
+        L.circleMarker([p.latitud, p.longitud], {
+          radius: 4,
+          color,
+          fillColor: color,
+          fillOpacity: 0.75,
+          weight: 1
+        })
+          .bindPopup(
+            `<strong>${escapeHtml(p.alias)}</strong> (${escapeHtml(p.id_usuario)})<br/>
+             ${escapeHtml(p.ciudad || '')}, ${escapeHtml(p.estado || '')}<br/>
+             Estatus: ${escapeHtml(p.estatus)} · Sentimiento: ${p.sentimiento_promedio}`
+          )
+          .addTo(markersLayer);
+      }
+
+      if (typeof L.heatLayer === 'function' && heatPoints.length > 0) {
+        heatLayer = L.heatLayer(heatPoints, { radius: 22, blur: 18, maxZoom: 10 }).addTo(map);
+      }
+    }
+
+    function appendFeedItem({ badge, badgeClass, title, detail, time }) {
+      const feed = document.getElementById('live-feed');
+      if (feed.querySelector('.italic')) {
+        feed.innerHTML = '';
+      }
+      const card = document.createElement('div');
+      card.className = 'p-3 rounded-xl bg-gray-800/75 border border-gray-700/70 text-xs space-y-1 row-flash';
+      card.innerHTML = `
+        <div class="flex items-center justify-between gap-2">
+          <span class="px-2 py-0.5 rounded-md font-semibold ${badgeClass}">${escapeHtml(badge)}</span>
+          <span class="text-gray-400">${new Date(time).toLocaleTimeString('es-MX')}</span>
+        </div>
+        <p class="font-semibold text-gray-100">${escapeHtml(title)}</p>
+        <p class="text-gray-400 break-words leading-relaxed">${escapeHtml(detail)}</p>
+      `;
+      feed.prepend(card);
+    }
+
+    async function recargarDatos() {
+      const [resResumen, resInter, resEventos] = await Promise.all([
+        apiFetch('/api/dashboard/resumen'),
+        apiFetch('/api/interacciones?limit=15'),
+        apiFetch('/api/auditoria/eventos?limit=12')
+      ]);
+
+      const [dataResumen, dataInter, dataEventos] = await Promise.all([
+        resResumen.json(),
+        resInter.json(),
+        resEventos.json()
+      ]);
+
+      updateKPIs(dataResumen);
+      renderCharts(dataResumen, true);
+      renderTablaInteracciones(dataInter.interacciones || []);
+
+      if (dataEventos.eventos && dataEventos.eventos.length > 0) {
+        const feed = document.getElementById('live-feed');
+        feed.innerHTML = '';
+        for (const ev of [...dataEventos.eventos].reverse()) {
+          const op = ev.tipo_operacion || 'EVENTO';
+          const badgeClass =
+            op === 'DELETE'
+              ? 'bg-rose-500/20 text-rose-300'
+              : op === 'PUT'
+                ? 'bg-amber-500/20 text-amber-300'
+                : 'bg-emerald-500/20 text-emerald-300';
+          appendFeedItem({
+            badge: `${op} · HTTP ${ev.codigo_http_respuesta || 200}`,
+            badgeClass,
+            title: `${ev.id_interaccion} · Usuario: ${ev.id_usuario}`,
+            detail: `Cuenta #${ev.ejecutado_por_cuenta ?? '-'} · Privacidad sanitizada: ${ev.privacidad_sanitizada ? 'Sí' : 'No'}`,
+            time: ev.timestamp_evento || new Date().toISOString()
+          });
+        }
+      }
+
+      await cargarMapaCalor();
+    }
+
+    // =========================================================================
+    // 3. CONEXIÓN WEBSOCKET CON TOKEN JWT EN HANDSHAKE
+    // =========================================================================
+    function conectarWebSocket() {
+      if (socket) {
+        socket.disconnect();
+      }
+
+      const token = obtenerToken();
+      socket = io({
+        auth: { token }
+      });
+
+      socket.on('connect', () => {
+        document.getElementById('ws-badge').className =
+          'inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/30';
+        document.getElementById('ws-dot').className = 'h-2 w-2 rounded-full bg-emerald-400';
+        document.getElementById('ws-text').textContent = 'WebSocket Autenticado';
+      });
+
+      socket.on('connect_error', (err) => {
+        document.getElementById('ws-badge').className =
+          'inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-rose-500/10 text-rose-300 border border-rose-500/30';
+        document.getElementById('ws-dot').className = 'h-2 w-2 rounded-full bg-rose-400';
+        document.getElementById('ws-text').textContent = 'Error Auth WS';
+        console.error('Error WebSocket:', err.message);
+      });
+
+      socket.on('disconnect', () => {
+        document.getElementById('ws-badge').className =
+          'inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-rose-500/10 text-rose-300 border border-rose-500/30';
+        document.getElementById('ws-dot').className = 'h-2 w-2 rounded-full bg-rose-400';
+        document.getElementById('ws-text').textContent = 'WS Desconectado';
+      });
+
+      socket.on('interaccion:creada', (payload) => {
+        if (payload.resumen) {
+          updateKPIs(payload.resumen);
+          renderCharts(payload.resumen, false);
+          flashCard('card-interacciones');
+          flashCard('card-sentimiento');
+        }
+        if (payload.ultimas_interacciones) {
+          renderTablaInteracciones(payload.ultimas_interacciones, payload.interaccion?.id_interaccion);
+        }
+        const i = payload.interaccion;
+        const ev = payload.evento || {};
+        appendFeedItem({
+          badge: `POST · HTTP ${ev.codigo_http_respuesta || 201}`,
+          badgeClass: 'bg-emerald-500/20 text-emerald-300',
+          title: `${i.id_interaccion} · ${i.canal} (${i.tema})`,
+          detail: `Usuario: ${i.id_usuario} · Sentimiento: ${i.sentimiento} · Privacidad sanitizada: ${i.privacidad_sanitizada ? 'Sí' : 'No'}`,
+          time: ev.timestamp_evento || i.timestamp_utc || new Date().toISOString()
+        });
+      });
+
+      socket.on('interaccion:actualizada', (payload) => {
+        if (payload.resumen) {
+          updateKPIs(payload.resumen);
+          renderCharts(payload.resumen, false);
+          flashCard('card-sentimiento');
+        }
+        if (payload.ultimas_interacciones) {
+          renderTablaInteracciones(payload.ultimas_interacciones, payload.id_interaccion);
+        }
+        const ev = payload.evento || {};
+        appendFeedItem({
+          badge: `PUT · HTTP ${ev.codigo_http_respuesta || 200}`,
+          badgeClass: 'bg-amber-500/20 text-amber-300',
+          title: `${payload.id_interaccion} · Editada en vivo`,
+          detail: `Usuario: ${payload.id_usuario} · Nuevo sentimiento: ${payload.sentimiento} · Tipo: ${payload.tipo}`,
+          time: ev.timestamp_evento || new Date().toISOString()
+        });
+      });
+
+      socket.on('interaccion:eliminada', (payload) => {
+        if (payload.resumen) {
+          updateKPIs(payload.resumen);
+          renderCharts(payload.resumen, false);
+          flashCard('card-interacciones');
+          flashCard('card-sentimiento');
+        }
+        if (payload.ultimas_interacciones) {
+          renderTablaInteracciones(payload.ultimas_interacciones);
+        }
+        const ev = payload.evento || {};
+        appendFeedItem({
+          badge: `DELETE · HTTP ${ev.codigo_http_respuesta || 200}`,
+          badgeClass: 'bg-rose-500/20 text-rose-300',
+          title: `${payload.id_interaccion} eliminada de SQL`,
+          detail: `Usuario asociado: ${payload.id_usuario} · KPIs recalculados`,
+          time: ev.timestamp_evento || new Date().toISOString()
+        });
+      });
+
+      socket.on('cuarentena:nueva', (payload) => {
+        if (payload.resumen) {
+          updateKPIs(payload.resumen);
+          flashCard('card-cuarentena');
+        }
+        const r = payload.registro;
+        appendFeedItem({
+          badge: 'CUARENTENA · HTTP 202',
+          badgeClass: 'bg-purple-500/20 text-purple-300',
+          title: `${r.id_interaccion} · Huérfano: ${r.id_usuario_reportado}`,
+          detail: `Aislado en Firestore · Motivo: ${(r.motivos_rechazo || []).join(', ')}`,
+          time: r.fecha_registro || new Date().toISOString()
+        });
+      });
+    }
+
+    verificarSesionInicial();
+  </script>
+</body>
+</html>
